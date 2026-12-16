@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,55 +8,92 @@
 <title>Prince English Academy</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:#f5f7fb;color:#172554}
-header{background:#102b59;color:white;padding:20px;text-align:center}
-nav{background:#173e79;padding:15px;text-align:center}
-nav a{color:white;text-decoration:none;margin:10px;font-weight:bold}
-.hero{padding:85px 20px;text-align:center;background:linear-gradient(120deg,#102b59,#2875c7);color:white}
-.hero h1{font-size:38px}
+body{margin:0;font-family:Arial,sans-serif;color:#172b4d;background:#fff;line-height:1.6}
+header{background:#082c60;color:white;padding:22px 15px;text-align:center}
+header h1{margin:0;font-size:27px}
+header p{margin:5px;color:#dceaff}
+nav{background:#0753a6;padding:14px;text-align:center}
+nav a{color:white;text-decoration:none;margin:0 10px;font-weight:bold}
+.hero{background:linear-gradient(#082c60bb,#082c60bb),url('https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=1200') center/cover;color:white;text-align:center;padding:90px 20px}
+.hero h2{font-size:36px;margin:0 0 12px}
 .hero p{font-size:19px}
-.btn{display:inline-block;background:#f5bd35;color:#102b59;padding:14px 25px;border-radius:7px;text-decoration:none;font-weight:bold;margin-top:15px}
+.btn{display:inline-block;background:#fff;color:#0753a6;padding:13px 22px;border-radius:7px;text-decoration:none;font-weight:bold;margin-top:12px}
 section{padding:45px 20px;text-align:center}
-.cards{display:flex;flex-wrap:wrap;justify-content:center;gap:20px}
-.card{background:white;padding:25px;border-radius:12px;max-width:300px;box-shadow:0 3px 12px #ccd3df}
-footer{background:#102b59;color:white;padding:25px;text-align:center}
+h2{color:#0753a6}
+.about{max-width:850px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;max-width:1050px;margin:25px auto}
+.card{padding:22px;background:#f0f6ff;border-radius:12px;border-bottom:4px solid #0753a6}
+.card h3{color:#0753a6}
+.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px;max-width:1000px;margin:auto}
+.gallery img{width:100%;height:210px;object-fit:cover;border-radius:12px}
+.contact{background:#edf5ff}
+.contact a{color:#0753a6;font-weight:bold}
+footer{background:#082c60;color:white;text-align:center;padding:22px}
 </style>
 </head>
 <body>
+
 <header>
-<h2>PRINCE ENGLISH ACADEMY</h2>
-<p>Learn English. Speak with Confidence.</p>
+<h1>PRINCE ENGLISH ACADEMY</h1>
+<p>Learn English. Speak with Confidence. Succeed!</p>
 </header>
+
 <nav>
 <a href="#home">Home</a>
 <a href="#about">About</a>
 <a href="#courses">Courses</a>
 <a href="#contact">Contact</a>
 </nav>
+
 <div class="hero" id="home">
-<h1>Welcome to Prince English Academy</h1>
-<p>Your journey to excellent English starts here.</p>
+<h2>Welcome to Prince English Academy</h2>
+<p>Your journey to excellent English starts here!</p>
 <a class="btn" href="#courses">Explore Our Courses</a>
 </div>
+
 <section id="about">
+<div class="about">
 <h2>About Our Academy</h2>
-<p>We help students improve their English speaking, writing, reading and listening skills.</p>
-</section>
-<section id="courses">
-<h2>Our Courses</h2>
-<div class="cards">
-<div class="card"><h3>Beginner English</h3><p>Build your English foundation.</p></div>
-<div class="card"><h3>Spoken English</h3><p>Speak English fluently and confidently.</p></div>
-<div class="card"><h3>Grammar & Writing</h3><p>Improve your grammar and writing skills.</p></div>
+<p>Prince English Academy is dedicated to helping students develop excellent English communication skills. We provide quality English language training in a friendly and supportive learning environment.</p>
+<p>Our mission is to help learners speak, write and understand English with confidence.</p>
+<p><strong>Location:</strong> Yaoundé Centre, Cameroon</p>
 </div>
 </section>
-<section id="contact">
-<h2>Contact Us</h2>
-<p>Ready to learn English? Contact us today!</p>
-<a class="btn" href="https://wa.me/237000000000">Contact on WhatsApp</a>
+
+<section id="courses">
+<h2>Our Courses</h2>
+<p>Choose the English course that suits your learning goals.</p>
+<div class="cards">
+<div class="card"><h3>Beginner English</h3><p>Learn basic English vocabulary, grammar and everyday expressions.</p></div>
+<div class="card"><h3>Spoken English</h3><p>Improve pronunciation, fluency and speaking confidence.</p></div>
+<div class="card"><h3>Grammar & Writing</h3><p>Develop your grammar, sentence construction and writing skills.</p></div>
+<div class="card"><h3>Advanced English</h3><p>Improve your advanced communication and language skills.</p></div>
+<div class="card"><h3>Business English</h3><p>Learn professional English for the workplace and business.</p></div>
+<div class="card"><h3>English for Examinations</h3><p>Prepare your English skills for examinations and assessments.</p></div>
+</div>
 </section>
+
+<section>
+<h2>Our Learning Environment</h2>
+<div class="gallery">
+<img src="https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=700" alt="Students learning">
+<img src="https://images.unsplash.com/photo-1509062522246-3755977927d7?w=700" alt="Classroom">
+<img src="https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=700" alt="Learning together">
+</div>
+</section>
+
+<section class="contact" id="contact">
+<h2>Contact Prince English Academy</h2>
+<p>We are ready to help you improve your English!</p>
+<p><strong>Location:</strong> Yaoundé Centre, Cameroon</p>
+<p><strong>WhatsApp:</strong> +237 653 565 348</p>
+<a class="btn" href="https://wa.me/237653565348">Chat with us on WhatsApp</a>
+</section>
+
 <footer>
-<p>© 2026 Prince English Academy. All rights reserved.</p>
+<p>© 2026 Prince English Academy. All Rights Reserved.</p>
+<p>Learn • Speak • Succeed</p>
 </footer>
+
 </body>
 </html>
