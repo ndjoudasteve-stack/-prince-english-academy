@@ -1,0 +1,64 @@
+
+const express = require("express");
+const helmet = require("helmet");
+const fs = require("fs");
+const path = require("path");
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(helmet({
+  contentSecurityPolicy: false
+}));
+app.use(express.json());
+app.use(express.static(__dirname));
+
+const DATA_DIR = path.join(__dirname, "data");
+const DB_FILE = path.join(DATA_DIR, "students.json");
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+if (!fs.existsSync(DB_FILE)) {
+  fs.writeFileSync(DB_FILE, "[]");
+}
+
+app.post("/api/register", (req, res) => {
+  const { name, phone, email, course } = req.body;
+
+  if (!name || !phone || !course) {
+    return res.status(400).json({
+      message: "Please complete all required fields."
+    });
+  }
+
+  const students = JSON.parse(
+    fs.readFileSync(DB_FILE, "utf8")
+  );
+
+  students.push({
+    id: Date.now().toString(),
+    name,
+    phone,
+    email: email || "",
+    course,
+    registeredAt: new Date().toISOString()
+  });
+
+  fs.writeFileSync(DB_FILE, JSON.stringify(students, null, 2));
+
+  res.status(201).json({
+    message: "Registration successful!"
+  });
+});
+
+app.get("/api/health", (req, res) => {
+  res.json({ status: "Prince English Academy is running" });
+});
+
+app.get("*", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log("Academy server running on port " + PORT);
+});
