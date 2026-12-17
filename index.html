@@ -1,99 +1,2061 @@
+[17/12 14:47] Galus Brother: {
+  "name": "prince-english-academy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Prince English Academy website",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
+[17/12 14:48] Galus Brother: require("dotenv").config();
 
+const express = require("express");
+const helmet = require("helmet");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 
-<!DOCTYPE html>
+const app = express();
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = path.join(__dirname, "data");
+const DB_FILE = path.join(DATA_DIR, "db.json");
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const initial = {
+  students: [],
+  teachers: [
+    {
+      id: "t1",
+      name: "Teacher profile coming soon",
+      subject: "English Language",
+      bio: "Our academy team will be introduced here."
+    }
+  ],
+  classes: [
+    {
+      id: "c1",
+      name: "Beginner English",
+      level: "A1",
+      days: "Monday / Wednesday / Friday",
+      time: "To be announced",
+      teacher: "To be assigned"
+    },
+    {
+      id: "c2",
+      name: "Intermediate English",
+      level: "B1",
+      days: "Tuesday / Thursday",
+      time: "To be announced",
+      teacher: "To be assigned"
+    },
+    {
+      id: "c3",
+      name: "Advanced English",
+      level: "B2",
+      days: "Saturday",
+      time: "To be announced",
+      teacher: "To be assigned"
+    }
+  ],
+  books: [],
+  orders: [],
+  lessons: []
+};
+
+function readDB() {
+  if (!fs.existsSync(DB_FILE)) {
+    fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2));
+  }
+
+  try {
+    return JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+  } catch {
+    return structuredClone(initial);
+  }
+}
+
+function writeDB(db) {
+  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+}
+
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.static(path.join(__dirname, "public")));
+
+function auth(req, res, next) {
+  const token = (req.headers.authorization || "")
+    .replace(/^Bearer\s+/i, "");
+
+  try {
+    req.admin = jwt.verify(
+      token,
+      process.env.JWT_SECRET
+    );
+
+    next();
+  } catch {
+    res.status(401).json({
+      error: "Please sign in as administrator."
+    });
+  }
+}
+
+function makeId(prefix) {
+  return (
+    prefix +
+    "-" +
+    Date.now().toString(36).toUpperCase() +
+    "-" +
+    crypto.randomBytes(2).toString("hex").toUpperCase()
+  );
+}
+
+// Public website information
+app.get("/api/public", (req, res) => {
+  const db = readDB();
+
+  res.json({
+    teachers: db.teachers,
+    classes: db.classes,
+    books: db.books,
+    lessons: db.lessons
+  });
+});
+
+// Student registration
+app.post("/api/register", (req, res) => {
+  const {
+    name,
+    email,
+    phone,
+    level,
+    message
+  } = req.body || {};
+
+  if (!name || !email || !phone || !level) {
+    return res.status(400).json({
+      error: "Please complete name, email, phone and level."
+    });
+  }
+
+  const db = readDB();
+
+  const student = {
+    id: makeId("STU"),
+    name,
+    email,
+    phone,
+    level,
+    message: message || "",
+    status: "Pending",
+    createdAt: new Date().toISOString()
+  };
+
+  db.students.push(student);
+  writeDB(db);
+
+  res.status(201).json({
+    message: "Registration received. The academy will contact you.",
+    registrationNumber: student.id
+  });
+});
+
+// Administrator login
+app.post("/api/admin/login", async (req, res) => {
+  const { email, password } = req.body || {};
+
+  if (!process.env.ADMIN_PASSWORD || !process.env.JWT_SECRET) {
+    return res.status(503).json({
+      error: "Administrator credentials have not been configured."
+    });
+  }
+
+  const valid =
+    email === (process.env.ADMIN_EMAIL || "admin@princeenglishacademy.com") &&
+    await bcrypt.compare(
+      String(password || ""),
+      await bcrypt.hash(process.env.ADMIN_PASSWORD, 10)
+    );
+
+  if (!valid) {
+    return res.status(401).json({
+      error: "Incorrect email or password."
+    });
+  }
+
+  const token = jwt.sign(
+    { role: "admin", email },
+    process.env.JWT_SECRET,
+    { expiresIn: "8h" }
+  );
+
+  res.json({ token, email });
+});
+
+// Administrator data
+app.get("/api/admin/data", auth, (req, res) => {
+  res.json(readDB());
+});
+
+// Add teachers, classes, books and lessons
+app.post("/api/admin/:collection", auth, (req, res) => {
+  const allowed = [
+    "teachers",
+    "classes",
+    "books",
+    "lessons"
+  ];
+
+  const collection = req.params.collection;
+
+  if (!allowed.includes(collection)) {
+    return res.status(404).json({
+      error: "Unknown section."
+    });
+  }
+
+  const db = readDB();
+
+  const item = {
+    ...req.body,
+    id: req.body.id || makeId(collection.slice(0, 3).toUpperCase())
+  };
+
+  db[collection].push(item);
+  writeDB(db);
+
+  res.status(201).json(item);
+});
+
+// Update records
+app.patch("/api/admin/:collection/:id", auth, (req, res) => {
+  const allowed = [
+    "students",
+    "teachers",
+    "classes",
+    "books",
+    "lessons",
+    "orders"
+  ];
+
+  const { collection, id } = req.params;
+
+  if (!allowed.includes(collection)) {
+    return res.status(404).json({
+      error: "Unknown section."
+    });
+  }
+
+  const db = readDB();
+
+  const index = db[collection].findIndex(
+    item => item.id === id
+  );
+
+  if (index < 0) {
+    return res.status(404).json({
+      error: "Record not found."
+    });
+  }
+
+  db[collection][index] = {
+    ...db[collection][index],
+    ...req.body,
+    id
+  };
+
+  writeDB(db);
+
+  res.json(db[collection][index]);
+});
+
+// Delete records
+app.delete("/api/admin/:collection/:id", auth, (req, res) => {
+  const allowed = [
+    "teachers",
+    "classes",
+    "books",
+    "lessons"
+  ];
+
+  const { collection, id } = req.params;
+
+  if (!allowed.includes(collection)) {
+    return res.status(404).json({
+      error: "Unknown section."
+    });
+  }
+
+  const db = readDB();
+
+  db[collection] = db[collection].filter(
+    item => item.id !== id
+  );
+
+  writeDB(db);
+
+  res.json({ success: true });
+});
+
+// Online book checkout
+app.post("/api/checkout", async (req, res) => {
+  const {
+    bookId,
+    buyerName,
+    buyerEmail,
+    buyerPhone
+  } = req.body || {};
+
+  if (!bookId || !buyerName || !buyerEmail || !buyerPhone) {
+    return res.status(400).json({
+      error: "Complete buyer details first."
+    });
+  }
+
+  const db = readDB();
+
+  const book = db.books.find(
+    item => item.id === bookId
+  );
+
+  if (!book) {
+    return res.status(404).json({
+      error: "Book not found."
+    });
+  }
+
+  if (
+    !process.env.CINETPAY_API_KEY ||
+    !process.env.CINETPAY_API_PASSWORD
+  ) {
+    return res.status(503).json({
+      error: "Online payment is not activated yet. Configure a CinetPay merchant account."
+    });
+  }
+
+  const order = {
+    id: makeId("PEA-ORDER"),
+    bookId,
+    bookTitle: book.title,
+    amount: Number(book.price),
+    currency: "XAF",
+    buyerName,
+    buyerEmail,
+    buyerPhone,
+    status: "Payment setup pending",
+    createdAt: new Date().toISOString()
+  };
+
+  db.orders.push(order);
+  writeDB(db);
+
+  res.status(501).json({
+    error: "Payment integration requires merchant API configuration and verified webhook setup.",
+    orderNumber: order.id
+  });
+});
+
+// Website health check
+app.get("/api/health", (req, res) => {
+  res.json({
+    ok: true,
+    academy: "Prince English Academy"
+  });
+});
+
+// Main website
+app.get("*", (req, res) => {
+  res.sendFile(
+    path.join(__dirname, "public", "index.html")
+  );
+});
+
+app.listen(PORT, () => {
+  console.log(
+    `Prince English Academy running on port ${PORT}`
+  );
+});
+[17/12 14:48] Galus Brother: <!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Prince English Academy</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;color:#172b4d;background:#fff;line-height:1.6}
-header{background:#082c60;color:white;padding:22px 15px;text-align:center}
-header h1{margin:0;font-size:27px}
-header p{margin:5px;color:#dceaff}
-nav{background:#0753a6;padding:14px;text-align:center}
-nav a{color:white;text-decoration:none;margin:0 10px;font-weight:bold}
-.hero{background:linear-gradient(#082c60bb,#082c60bb),url('https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=1200') center/cover;color:white;text-align:center;padding:90px 20px}
-.hero h2{font-size:36px;margin:0 0 12px}
-.hero p{font-size:19px}
-.btn{display:inline-block;background:#fff;color:#0753a6;padding:13px 22px;border-radius:7px;text-decoration:none;font-weight:bold;margin-top:12px}
-section{padding:45px 20px;text-align:center}
-h2{color:#0753a6}
-.about{max-width:850px;margin:auto}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;max-width:1050px;margin:25px auto}
-.card{padding:22px;background:#f0f6ff;border-radius:12px;border-bottom:4px solid #0753a6}
-.card h3{color:#0753a6}
-.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px;max-width:1000px;margin:auto}
-.gallery img{width:100%;height:210px;object-fit:cover;border-radius:12px}
-.contact{background:#edf5ff}
-.contact a{color:#0753a6;font-weight:bold}
-footer{background:#082c60;color:white;text-align:center;padding:22px}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Prince English Academy in Cameroon. Learn English, join classes and register online.">
+  <title>Prince English Academy | Learn English with Confidence</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="/styles.css">
 </head>
+
 <body>
 
-<header>
-<h1>PRINCE ENGLISH ACADEMY</h1>
-<p>Learn English. Speak with Confidence. Succeed!</p>
+<header class="site-header">
+  <a class="brand" href="#home">
+    <span class="brand-mark">PEA</span>
+    <span>PRINCE <b>ENGLISH ACADEMY</b>
+      <small>Learn • Speak • Succeed</small>
+    </span>
+  </a>
+
+  <button class="menu-toggle" id="menuToggle" aria-label="Open navigation">☰</button>
+
+  <nav id="nav">
+    <a href="#home">Home</a>
+    <a href="#about">About</a>
+    <a href="#classes">Classes</a>
+    <a href="#teachers">Teachers</a>
+    <a href="#programme">Weekly programme</a>
+    <a href="#library">Library</a>
+    <a href="#live">Live class</a>
+    <a class="nav-cta" href="#register">Register</a>
+  </nav>
 </header>
 
-<nav>
-<a href="#home">Home</a>
-<a href="#about">About</a>
-<a href="#courses">Courses</a>
-<a href="#contact">Contact</a>
-</nav>
+<main>
 
-<div class="hero" id="home">
-<h2>Welcome to Prince English Academy</h2>
-<p>Your journey to excellent English starts here!</p>
-<a class="btn" href="#courses">Explore Our Courses</a>
-</div>
+<section class="hero" id="home">
+  <div class="hero-content">
+    <p class="eyebrow">WELCOME TO PRINCE ENGLISH ACADEMY · CAMEROON</p>
 
-<section id="about">
-<div class="about">
-<h2>About Our Academy</h2>
-<p>Prince English Academy is dedicated to helping students develop excellent English communication skills. We provide quality English language training in a friendly and supportive learning environment.</p>
-<p>Our mission is to help learners speak, write and understand English with confidence.</p>
-<p><strong>Location:</strong> Yaoundé Centre, Cameroon</p>
-</div>
+    <h1>Speak English.<br><em>Open your world.</em></h1>
+
+    <p class="hero-copy">
+      Build confidence, improve your communication and create new opportunities with practical English lessons designed for your future.
+    </p>
+
+    <div class="hero-actions">
+      <a class="button gold" href="#register">Start your registration</a>
+      <a class="button outline" href="#classes">Explore our classes</a>
+    </div>
+
+    <div class="hero-note">
+      <span>★</span> Learn at your level. Grow at your pace.
+    </div>
+  </div>
+
+  <div class="hero-panel">
+    <div class="panel-top">YOUR ENGLISH JOURNEY</div>
+    <div class="big-quote">
+      “The limits of my language mean the limits of my world.”
+    </div>
+    <div class="quote-line"></div>
+    <p>Learn with purpose. Speak with confidence.</p>
+
+    <div class="panel-stats">
+      <div><b>3</b><small>Learning levels</small></div>
+      <div><b>1</b><small>Goal: your success</small></div>
+    </div>
+  </div>
 </section>
 
-<section id="courses">
-<h2>Our Courses</h2>
-<p>Choose the English course that suits your learning goals.</p>
-<div class="cards">
-<div class="card"><h3>Beginner English</h3><p>Learn basic English vocabulary, grammar and everyday expressions.</p></div>
-<div class="card"><h3>Spoken English</h3><p>Improve pronunciation, fluency and speaking confidence.</p></div>
-<div class="card"><h3>Grammar & Writing</h3><p>Develop your grammar, sentence construction and writing skills.</p></div>
-<div class="card"><h3>Advanced English</h3><p>Improve your advanced communication and language skills.</p></div>
-<div class="card"><h3>Business English</h3><p>Learn professional English for the workplace and business.</p></div>
-<div class="card"><h3>English for Examinations</h3><p>Prepare your English skills for examinations and assessments.</p></div>
-</div>
+<section class="trust-strip">
+  <span>ENGLISH FOR EVERY AMBITION</span>
+  <span>BEGINNER TO ADVANCED</span>
+  <span>IN-PERSON & ONLINE LEARNING</span>
 </section>
 
-<section>
-<h2>Our Learning Environment</h2>
-<div class="gallery">
-<img src="https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=700" alt="Students learning">
-<img src="https://images.unsplash.com/photo-1509062522246-3755977927d7?w=700" alt="Classroom">
-<img src="https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=700" alt="Learning together">
-</div>
+<section class="section about-grid" id="about">
+  <div>
+    <p class="eyebrow">WHO WE ARE</p>
+    <h2>More than English.<br><em>A path to opportunity.</em></h2>
+  </div>
+
+  <div>
+    <p>
+      Prince English Academy is an English-learning centre based in Cameroon. Our goal is to help learners develop practical language skills, communicate confidently and reach their academic and professional ambitions.
+    </p>
+
+    <p>
+      Whether you are starting from the basics or strengthening advanced communication, your learning journey starts here.
+    </p>
+
+    <a class="text-link" href="#register">Become a student →</a>
+  </div>
 </section>
 
-<section class="contact" id="contact">
-<h2>Contact Prince English Academy</h2>
-<p>We are ready to help you improve your English!</p>
-<p><strong>Location:</strong> Yaoundé Centre, Cameroon</p>
-<p><strong>WhatsApp:</strong> +237 653 565 348</p>
-<a class="btn" href="https://wa.me/237653565348">Chat with us on WhatsApp</a>
+<section class="section dark-section" id="classes">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">FIND YOUR LEVEL</p>
+      <h2>Our learning <em>classes</em></h2>
+    </div>
+
+    <p>
+      Choose the level that matches your current English skills. The academy will confirm your placement after registration.
+    </p>
+  </div>
+
+  <div class="three-cards" id="classCards">
+
+    <article class="level-card">
+      <span class="card-number">01</span>
+      <h3>Beginner</h3>
+      <p>Build a strong foundation in vocabulary, pronunciation, grammar and everyday conversations.</p>
+      <small>CEFR A1–A2</small>
+    </article>
+
+    <article class="level-card featured">
+      <span class="card-number">02</span>
+      <h3>Intermediate</h3>
+      <p>Improve fluency, listening, reading and writing while expressing ideas more naturally.</p>
+      <small>CEFR B1–B2</small>
+    </article>
+
+    <article class="level-card">
+      <span class="card-number">03</span>
+      <h3>Advanced</h3>
+      <p>Develop accuracy, professional communication, presentations and confident discussion.</p>
+      <small>CEFR C1–C2</small>
+    </article>
+
+  </div>
 </section>
+
+<section class="section" id="teachers">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">MEET THE TEAM</p>
+      <h2>Learn from <em>our teachers</em></h2>
+    </div>
+
+    <p>Meet the people who will guide your progress. Teacher profiles will be updated by the academy administrator.</p>
+  </div>
+
+  <div class="teacher-grid" id="teacherCards">
+    <div class="empty-card">Our teachers' profiles will appear here soon.</div>
+  </div>
+</section>
+
+<section class="section programme-section" id="programme">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">PLAN YOUR LEARNING</p>
+      <h2>Weekly <em>programme</em></h2>
+    </div>
+
+    <p>Check your class days and times. Confirm the latest timetable with the academy before attending.</p>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Class</th>
+          <th>Level</th>
+          <th>Days</th>
+          <th>Time</th>
+          <th>Teacher</th>
+        </tr>
+      </thead>
+
+      <tbody id="programmeRows">
+        <tr>
+          <td>Beginner English</td>
+          <td>A1</td>
+          <td>Mon / Wed / Fri</td>
+          <td>To be announced</td>
+          <td>To be assigned</td>
+        </tr>
+
+        <tr>
+          <td>Intermediate English</td>
+          <td>B1</td>
+          <td>Tue / Thu</td>
+          <td>To be announced</td>
+          <td>To be assigned</td>
+        </tr>
+
+        <tr>
+          <td>Advanced English</td>
+          <td>B2</td>
+          <td>Saturday</td>
+          <td>To be announced</td>
+          <td>To be assigned</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section register-section" id="register">
+
+  <div class="register-intro">
+    <p class="eyebrow">TAKE THE FIRST STEP</p>
+
+    <h2>Register as a <em>student</em></h2>
+
+    <p>
+      Complete the form and the academy team will contact you to confirm your class and registration details.
+    </p>
+
+    <div class="contact-mini">
+      <b>Questions?</b>
+      <a href="https://wa.me/237653565348" target="_blank" rel="noopener">
+        WhatsApp: +237 653 565 348
+      </a>
+    </div>
+  </div>
+
+  <form class="form-card" id="registrationForm">
+
+    <div class="form-row">
+      <label>
+        Full name
+        <input name="name" required placeholder="Your full name">
+      </label>
+
+      <label>
+        Email address
+        <input name="email" type="email" required placeholder="you@example.com">
+      </label>
+    </div>
+
+    <div class="form-row">
+      <label>
+        Phone / WhatsApp
+        <input name="phone" required placeholder="+237...">
+      </label>
+
+      <label>
+        English level
+        <select name="level" required>
+          <option value="">Choose your level</option>
+          <option>Beginner</option>
+          <option>Intermediate</option>
+          <option>Advanced</option>
+          <option>Not sure — assess me</option>
+        </select>
+      </label>
+    </div>
+
+    <label>
+      Message (optional)
+      <textarea name="message" rows="3" placeholder="Tell us about your learning goals"></textarea>
+    </label>
+
+    <button class="button gold full" type="submit">
+      Submit registration
+    </button>
+
+    <p class="form-message" id="registrationMessage" aria-live="polite"></p>
+
+  </form>
+</section>
+
+<section class="section library-section" id="library">
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">READ. LEARN. GROW.</p>
+      <h2>Academy <em>library</em></h2>
+    </div>
+
+    <p>
+      Discover learning books and study resources. Book listings and prices are managed by the academy.
+    </p>
+  </div>
+
+  <div class="book-grid" id="bookGrid">
+    <div class="empty-card">
+      New books will be published here. Please check back soon.
+    </div>
+  </div>
+
+  <p class="small-note">
+    Online checkout requires an activated and tested payment merchant account.
+  </p>
+
+</section>
+
+<section class="live-section" id="live">
+
+  <div class="live-copy">
+    <p class="eyebrow">LEARN FROM ANYWHERE</p>
+
+    <h2>Your classroom.<br><em>Online.</em></h2>
+
+    <p>
+      Join scheduled online lessons from your phone, tablet or computer. Your teacher will share the correct class room and joining time.
+    </p>
+
+    <a class="button gold" href="#register">
+      Register for online classes
+    </a>
+  </div>
+
+  <div class="live-card">
+    <div class="live-icon">▶</div>
+
+    <h3>Live English classroom</h3>
+
+    <p>
+      Live video lessons will be opened by your teacher or administrator when a class is scheduled.
+    </p>
+
+    <div class="live-status">
+      ● Classroom access requires a scheduled lesson
+    </div>
+
+    <button class="button outline light" id="joinLive" type="button">
+      Open demonstration classroom
+    </button>
+
+    <p class="small-note">
+      Demo uses a public Jitsi room. Do not discuss private student information there.
+    </p>
+  </div>
+
+</section>
+
+<section class="section contact-section" id="contact">
+
+  <div>
+    <p class="eyebrow">LET'S TALK</p>
+    <h2>Start your journey <em>today.</em></h2>
+    <p>Prince English Academy · Cameroon</p>
+  </div>
+
+  <div class="contact-links">
+    <a href="tel:+237653565348">+237 653 565 348</a>
+
+    <a href="https://wa.me/237653565348" target="_blank" rel="noopener">
+      Chat on WhatsApp ↗
+    </a>
+
+    <a href="https://whatsapp.com/channel/0029VbELfCAFSAsxJm1ppM3O" target="_blank" rel="noopener">
+      Follow our WhatsApp channel ↗
+    </a>
+
+    <a href="https://chat.whatsapp.com/JiJGDEFg4lX5a3K9fOIT6c" target="_blank" rel="noopener">
+      Join the students' WhatsApp group ↗
+    </a>
+  </div>
+
+</section>
+
+</main>
 
 <footer>
-<p>© 2026 Prince English Academy. All Rights Reserved.</p>
-<p>Learn • Speak • Succeed</p>
+
+  <a class="brand footer-brand" href="#home">
+    <span class="brand-mark">PEA</span>
+    <span>PRINCE <b>ENGLISH ACADEMY</b>
+      <small>Learn • Speak • Succeed</small>
+    </span>
+  </a>
+
+  <span>
+    © <span id="year"></span> Prince English Academy. All rights reserved.
+  </span>
+
+  <a href="/admin.html">Administrator</a>
+
 </footer>
+
+<script src="/app.js"></script>
 
 </body>
 </html>
+[17/12 14:49] Galus Brother: :root {
+  --navy: #101f3d;
+  --navy2: #172d52;
+  --gold: #d6ad63;
+  --cream: #f7f5ef;
+  --ink: #172033;
+  --muted: #697386;
+  --line: #e7e8ec;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: "DM Sans", sans-serif;
+  line-height: 1.65;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-header {
+  height: 82px;
+  padding: 0 6.5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  box-shadow: 0 3px 20px #12203a0b;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 13px;
+  letter-spacing: 1.3px;
+  color: var(--navy);
+  line-height: 1.25;
+}
+
+.brand b {
+  display: block;
+  font-size: 13px;
+}
+
+.brand small {
+  display: block;
+  color: #9b7a43;
+  font-size: 9px;
+  letter-spacing: 2px;
+  margin-top: 5px;
+}
+
+.brand-mark {
+  width: 43px;
+  height: 43px;
+  border: 1px solid var(--gold);
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  font-family: "Playfair Display";
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.site-header nav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.site-header nav a:hover,
+.text-link {
+  color: #a47a37;
+}
+
+.nav-cta {
+  background: var(--navy);
+  color: white !important;
+  padding: 11px 19px;
+}
+
+.menu-toggle {
+  display: none;
+  background: none;
+  border: 0;
+  font-size: 25px;
+}
+
+.hero {
+  min-height: 590px;
+  background:
+    linear-gradient(110deg, #101f3df5 0%, #142b50ed 55%, #152b49dc),
+    url("https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1800&q=85") center/cover;
+  display: grid;
+  grid-template-columns: 1.15fr .85fr;
+  align-items: center;
+  padding: 75px 10%;
+  gap: 8%;
+  color: white;
+}
+
+.eyebrow {
+  font-size: 10px;
+  letter-spacing: 2.4px;
+  font-weight: 700;
+  color: #b48a4b;
+  margin: 0 0 18px;
+}
+
+.hero h1,
+h2 {
+  font-family: "Playfair Display", serif;
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+.hero h1 {
+  font-size: clamp(43px, 5.4vw, 70px);
+  margin: 0 0 23px;
+}
+
+.hero h1 em,
+h2 em {
+  color: var(--gold);
+  font-style: normal;
+}
+
+.hero-copy {
+  max-width: 510px;
+  color: #d4dbea;
+  font-size: 16px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 13px;
+  margin: 30px 0;
+}
+
+.button {
+  border: 1px solid transparent;
+  padding: 13px 22px;
+  font: 700 12px "DM Sans";
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  transition: .2s;
+}
+
+.button:hover {
+  transform: translateY(-2px);
+}
+
+.gold {
+  background: var(--gold);
+  color: #17233c;
+}
+
+.outline {
+  border-color: #ffffff80;
+  color: white;
+  background: transparent;
+}
+
+.hero-note {
+  font-size: 11px;
+  color: #c5cede;
+}
+
+.hero-note span {
+  color: var(--gold);
+  margin-right: 8px;
+}
+
+.hero-panel {
+  padding: 37px;
+  background: #ffffff12;
+  border: 1px solid #ffffff35;
+  backdrop-filter: blur(8px);
+  max-width: 390px;
+  justify-self: end;
+}
+
+.panel-top {
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: var(--gold);
+}
+
+.big-quote {
+  font: 27px/1.35 "Playfair Display";
+  margin: 37px 0 20px;
+}
+
+.quote-line {
+  height: 2px;
+  width: 55px;
+  background: var(--gold);
+}
+
+.hero-panel p {
+  font-size: 12px;
+  color: #d0d7e3;
+}
+
+.panel-stats {
+  display: flex;
+  gap: 50px;
+  margin-top: 35px;
+}
+
+.panel-stats b {
+  display: block;
+  font: 30px "Playfair Display";
+  color: var(--gold);
+}
+
+.panel-stats small {
+  font-size: 10px;
+  color: #d0d7e3;
+}
+
+.trust-strip {
+  background: #f3f0e8;
+  display: flex;
+  justify-content: space-around;
+  padding: 20px 6%;
+  font-size: 9px;
+  letter-spacing: 1.8px;
+  font-weight: 700;
+  color: #596276;
+}
+
+.section {
+  padding: 90px 10%;
+}
+
+.about-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10%;
+  align-items: center;
+}
+
+.section h2,
+.live-section h2 {
+  font-size: clamp(34px, 4vw, 48px);
+  margin: 0 0 20px;
+  color: var(--navy);
+}
+
+.about-grid p:not(.eyebrow) {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.text-link {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.dark-section {
+  background: var(--navy);
+  color: white;
+}
+
+.dark-section h2 {
+  color: white;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 40px;
+  margin-bottom: 36px;
+}
+
+.section-heading > p {
+  max-width: 390px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.dark-section .section-heading > p {
+  color: #c0cada;
+}
+
+.three-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 17px;
+}
+
+.level-card {
+  border: 1px solid #ffffff30;
+  padding: 30px;
+  min-height: 245px;
+  position: relative;
+}
+
+.level-card.featured {
+  background: #ffffff0d;
+  border-color: var(--gold);
+}
+
+.card-number {
+  color: var(--gold);
+  font-size: 11px;
+  letter-spacing: 2px;
+}
+
+.level-card h3 {
+  font: 25px "Playfair Display";
+  margin: 32px 0 10px;
+}
+
+.level-card p {
+  color: #c0cada;
+  font-size: 12px;
+}
+
+.level-card small {
+  color: var(--gold);
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.teacher-grid,
+.book-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.empty-card {
+  padding: 35px;
+  border: 1px dashed #cbd0d8;
+  color: var(--muted);
+  font-size: 13px;
+  grid-column: 1/-1;
+}
+
+.teacher-card,
+.book-card {
+  border: 1px solid var(--line);
+  padding: 25px;
+}
+
+.teacher-card h3,
+.book-card h3 {
+  font: 21px "Playfair Display";
+  margin: 12px 0 5px;
+}
+
+.teacher-card p,
+.book-card p {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.teacher-avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: #f1eadc;
+  color: #9a763e;
+  display: grid;
+  place-items: center;
+  font: 23px "Playfair Display";
+}
+
+.programme-section {
+  background: var(--cream);
+}
+
+.table-wrap {
+  overflow-x: auto;
+  background: white;
+  border: 1px solid var(--line);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 650px;
+  text-align: left;
+  font-size: 12px;
+}
+
+th {
+  background: var(--navy);
+  color: white;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+td,
+th {
+  padding: 17px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+td {
+  color: #536075;
+}
+
+.register-section {
+  background: #f9f8f5;
+  display: grid;
+  grid-template-columns: .8fr 1.2fr;
+  gap: 8%;
+  align-items: center;
+}
+
+.register-intro p:not(.eyebrow) {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.contact-mini {
+  margin-top: 35px;
+  font-size: 12px;
+}
+
+.contact-mini b,
+.contact-mini a {
+  display: block;
+}
+
+.contact-mini a {
+  color: #9b753d;
+  margin-top: 5px;
+}
+
+.form-card {
+  background: white;
+  padding: 32px;
+  box-shadow: 0 15px 45px #14213d0c;
+}
+
+.form-card label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #354158;
+  margin-bottom: 15px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.form-card input,
+.form-card select,
+.form-card textarea,
+.admin-form input,
+.admin-form select,
+.admin-form textarea {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  margin-top: 7px;
+  border: 1px solid #dfe2e8;
+  background: #fff;
+  font: 12px "DM Sans";
+  color: var(--ink);
+  border-radius: 0;
+}
+
+.full {
+  width: 100%;
+}
+
+.form-message {
+  font-size: 12px;
+  color: #23774b;
+}
+
+.library-section {
+  background: white;
+}
+
+.small-note {
+  font-size: 10px;
+  color: #8b93a1;
+}
+
+.book-cover {
+  height: 150px;
+  background: linear-gradient(135deg, #172d52, #d6ad63);
+  display: grid;
+  place-items: center;
+  color: white;
+  font: 26px "Playfair Display";
+}
+
+.book-price {
+  font-weight: 700;
+  color: #9b753d;
+}
+
+.live-section {
+  padding: 85px 10%;
+  background: #15294b;
+  color: white;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10%;
+  align-items: center;
+}
+
+.live-section h2 {
+  color: white;
+}
+
+.live-copy > p:not(.eyebrow) {
+  color: #c8d0de;
+  font-size: 13px;
+  max-width: 420px;
+  margin-bottom: 28px;
+}
+
+.live-card {
+  padding: 34px;
+  border: 1px solid #ffffff40;
+  background: #ffffff0b;
+}
+
+.live-card h3 {
+  font: 24px "Playfair Display";
+}
+
+.live-card p {
+  color: #c8d0de;
+  font-size: 12px;
+}
+
+.live-icon {
+  width: 45px;
+  height: 45px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--navy);
+}
+
+.live-status {
+  font-size: 10px;
+  color: var(--gold);
+  margin: 22px 0;
+}
+
+.light {
+  color: white;
+  border-color: #ffffff75;
+}
+
+.contact-section {
+  display: flex;
+  justify-content: space-between;
+  gap: 40px;
+  align-items: center;
+}
+
+.contact-section p:not(.eyebrow) {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.contact-links {
+  display: grid;
+  gap: 12px;
+  font-size: 12px;
+  color: #9a753d;
+}
+
+footer {
+  padding: 28px 7%;
+  background: #0b172d;
+  color: #bfc8d6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+}
+
+.footer-brand {
+  color: white;
+}
+
+.admin-page {
+  background: #f5f6f8;
+  min-height: 100vh;
+}
+
+.admin-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 35px 20px;
+}
+
+.admin-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 25px;
+}
+
+.admin-card {
+  background: white;
+  padding: 25px;
+  border: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+
+.admin-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+
+.admin-form button {
+  margin-top: 12px;
+}
+
+.admin-list {
+  font-size: 12px;
+}
+
+.admin-list li {
+  padding: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.danger {
+  color: #b53b3b;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@media(max-width: 900px) {
+  .site-header {
+    padding: 0 5%;
+  }
+
+  .site-header nav {
+    gap: 11px;
+    font-size: 10px;
+  }
+
+  .hero {
+    padding: 65px 7%;
+    gap: 4%;
+  }
+
+  .section {
+    padding: 70px 7%;
+  }
+
+  .live-section {
+    padding: 70px 7%;
+  }
+}
+
+@media(max-width: 700px) {
+  .site-header {
+    height: 70px;
+  }
+
+  .menu-toggle {
+    display: block;
+  }
+
+  .site-header nav {
+    display: none;
+    position: absolute;
+    top: 70px;
+    left: 0;
+    right: 0;
+    background: white;
+    padding: 20px 7%;
+    box-shadow: 0 12px 18px #1112;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .site-header nav.open {
+    display: flex;
+  }
+
+  .hero {
+    grid-template-columns: 1fr;
+    padding: 65px 7%;
+  }
+
+  .hero-panel {
+    justify-self: start;
+    margin-top: 20px;
+  }
+
+  .trust-strip {
+    gap: 14px;
+    flex-wrap: wrap;
+    text-align: center;
+    font-size: 8px;
+  }
+
+  .about-grid,
+  .register-section,
+  .live-section {
+    grid-template-columns: 1fr;
+  }
+
+  .about-grid {
+    gap: 15px;
+  }
+
+  .section-heading {
+    display: block;
+  }
+
+  .three-cards,
+  .teacher-grid,
+  .book-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .contact-section,
+  footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-grid {
+    grid-template-columns: 1fr;
+  }
+}
+[17/12 14:50] Galus Brother: const $ = (selector) => document.querySelector(selector);
+
+$("#year").textContent = new Date().getFullYear();
+
+$("#menuToggle").addEventListener("click", () => {
+  $("#nav").classList.toggle("open");
+});
+
+$("#nav").querySelectorAll("a").forEach((link) => {
+  link.addEventListener("click", () => {
+    $("#nav").classList.remove("open");
+  });
+});
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+async function loadPublic() {
+  try {
+    const response = await fetch("/api/public");
+
+    if (!response.ok) return;
+
+    const data = await response.json();
+
+    if (data.classes?.length) {
+      $("#programmeRows").innerHTML = data.classes.map((item) => `
+        <tr>
+          <td>${esc(item.name)}</td>
+          <td>${esc(item.level || "")}</td>
+          <td>${esc(item.days || "")}</td>
+          <td>${esc(item.time || "To be announced")}</td>
+          <td>${esc(item.teacher || "To be assigned")}</td>
+        </tr>
+      `).join("");
+    }
+
+    if (
+      data.teachers?.length &&
+      !(data.teachers.length === 1 &&
+      data.teachers[0].name.includes("coming soon"))
+    ) {
+      $("#teacherCards").innerHTML = data.teachers.map((teacher) => `
+        <article class="teacher-card">
+          <div class="teacher-avatar">
+            ${esc((teacher.name || "T").slice(0, 1).toUpperCase())}
+          </div>
+          <h3>${esc(teacher.name)}</h3>
+          <b>${esc(teacher.subject || "English teacher")}</b>
+          <p>${esc(teacher.bio || "")}</p>
+        </article>
+      `).join("");
+    }
+
+    if (data.books?.length) {
+      $("#bookGrid").innerHTML = data.books.map((book) => `
+        <article class="book-card">
+          <div class="book-cover">PEA LIBRARY</div>
+          <h3>${esc(book.title)}</h3>
+          <p>${esc(book.description || "English learning resource")}</p>
+          <div class="book-price">
+            ${Number(book.price || 0).toLocaleString()} XAF
+          </div>
+          <p>Contact the academy to order this book.</p>
+        </article>
+      `).join("");
+    }
+
+  } catch (error) {
+    console.info("Public content will load when the server is running.");
+  }
+}
+
+loadPublic();
+
+// Student registration
+$("#registrationForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const form = event.currentTarget;
+  const payload = Object.fromEntries(
+    new FormData(form).entries()
+  );
+
+  const message = $("#registrationMessage");
+  message.textContent = "Submitting...";
+
+  try {
+    const response = await fetch("/api/register", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Registration failed.");
+    }
+
+    message.textContent =
+      `${data.message} Your reference is ${data.registrationNumber}.`;
+
+    form.reset();
+
+  } catch (error) {
+    message.textContent =
+      "Registration service unavailable. Please WhatsApp the academy at +237 653 565 348.";
+  }
+});
+
+// Demonstration live classroom
+$("#joinLive").addEventListener("click", () => {
+  const room = "PrinceEnglishAcademyDemoRoom";
+
+  window.open(
+    `https://meet.jit.si/${room}`,
+    "_blank",
+    "noopener"
+  );
+});
+[17/12 14:51] Galus Brother: <!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Prince English Academy Administration</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body class="admin-page">
+
+<main class="admin-shell">
+
+  <div class="admin-top">
+    <a class="brand" href="/">
+      <span class="brand-mark">PEA</span>
+      <span>PRINCE <b>ENGLISH ACADEMY</b>
+        <small>ADMINISTRATION</small>
+      </span>
+    </a>
+
+    <a class="text-link" href="/">← View website</a>
+  </div>
+
+  <section class="admin-card" id="loginPanel">
+
+    <p class="eyebrow">PRIVATE AREA</p>
+
+    <h2>Administrator <em>sign in</em></h2>
+
+    <p>Sign in with your administrator credentials.</p>
+
+    <form id="loginForm" class="admin-form">
+
+      <label>
+        Email
+        <input name="email" type="email" required placeholder="Administrator email">
+      </label>
+
+      <label>
+        Password
+        <input name="password" type="password" required placeholder="Password">
+      </label>
+
+      <button class="button gold" type="submit">
+        Sign in
+      </button>
+
+      <p id="loginMessage" class="form-message"></p>
+
+    </form>
+  </section>
+
+  <section id="dashboard" class="hidden">
+
+    <div class="admin-top">
+      <div>
+        <p class="eyebrow">CONTROL CENTRE</p>
+        <h2>Academy <em>dashboard</em></h2>
+      </div>
+
+      <button id="logout" class="button outline" style="color:#172033;border-color:#aaa">
+        Sign out
+      </button>
+    </div>
+
+    <div class="admin-card">
+      <h3>Overview</h3>
+      <div id="overview">Loading records...</div>
+    </div>
+
+    <div class="admin-grid">
+
+      <div class="admin-card">
+        <h3>Add a teacher</h3>
+
+        <form id="teacherForm" class="admin-form">
+
+          <label>
+            Full name
+            <input name="name" required>
+          </label>
+
+          <label>
+            Subject / role
+            <input name="subject" required>
+          </label>
+
+          <label>
+            Short biography
+            <textarea name="bio"></textarea>
+          </label>
+
+          <button class="button gold">Add teacher</button>
+        </form>
+      </div>
+
+      <div class="admin-card">
+        <h3>Add a class</h3>
+
+        <form id="classForm" class="admin-form">
+
+          <label>
+            Class name
+            <input name="name" required>
+          </label>
+
+          <label>
+            Level
+            <input name="level" placeholder="A1 / B1 / C1">
+          </label>
+
+          <label>
+            Days
+            <input name="days" placeholder="Monday and Wednesday">
+          </label>
+
+          <label>
+            Time
+            <input name="time" placeholder="4:00 PM">
+          </label>
+
+          <label>
+            Teacher
+            <input name="teacher">
+          </label>
+
+          <button class="button gold">Add class</button>
+        </form>
+      </div>
+
+      <div class="admin-card">
+        <h3>Publish a book</h3>
+
+        <form id="bookForm" class="admin-form">
+
+          <label>
+            Book title
+            <input name="title" required>
+          </label>
+
+          <label>
+            Price (XAF)
+            <input name="price" type="number" min="0" required>
+          </label>
+
+          <label>
+            Description
+            <textarea name="description"></textarea>
+          </label>
+
+          <button class="button gold">Publish book</button>
+        </form>
+      </div>
+
+      <div class="admin-card">
+        <h3>Schedule a live lesson</h3>
+
+        <form id="lessonForm" class="admin-form">
+
+          <label>
+            Lesson title
+            <input name="title" required>
+          </label>
+
+          <label>
+            Class / level
+            <input name="className">
+          </label>
+
+          <label>
+            Date and time
+            <input name="schedule" placeholder="Saturday 10:00">
+          </label>
+
+          <label>
+            Room name
+            <input name="room" placeholder="Unique room name">
+          </label>
+
+          <button class="button gold">Schedule lesson</button>
+        </form>
+      </div>
+
+    </div>
+
+    <div class="admin-card">
+      <h3>Student registrations</h3>
+      <div id="studentsList" class="admin-list">
+        No data loaded.
+      </div>
+    </div>
+
+    <div class="admin-card">
+      <h3>Books and orders</h3>
+      <div id="ordersList" class="admin-list">
+        No data loaded.
+      </div>
+    </div>
+
+    <p id="actionMessage" class="form-message" aria-live="polite"></p>
+
+  </section>
+
+</main>
+
+<script src="/admin.js"></script>
+
+</body>
+</html>
+[17/12 14:51] Galus Brother: let token = "";
+
+const q = (selector) => document.querySelector(selector);
+
+const esc = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+
+// Administrator login
+q("#loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const payload = Object.fromEntries(
+    new FormData(event.currentTarget)
+  );
+
+  try {
+    const response = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error);
+    }
+
+    token = data.token;
+
+    q("#loginPanel").classList.add("hidden");
+    q("#dashboard").classList.remove("hidden");
+
+    await refresh();
+
+  } catch (error) {
+    q("#loginMessage").textContent = error.message;
+  }
+});
+
+// API connection
+async function api(url, options = {}) {
+
+  const response = await fetch(url, {
+    ...options,
+
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token,
+      ...options.headers
+    }
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Request failed");
+  }
+
+  return data;
+}
+
+// Load dashboard information
+async function refresh() {
+
+  try {
+    const data = await api("/api/admin/data");
+
+    q("#overview").textContent =
+      `${data.students.length} students · ` +
+      `${data.teachers.length} teachers · ` +
+      `${data.classes.length} classes · ` +
+      `${data.books.length} books · ` +
+      `${data.orders.length} orders`;
+
+    q("#studentsList").innerHTML =
+      data.students.length
+        ? `<ul>${data.students.map(student => `
+          <li>
+            <b>${esc(student.name)}</b> —
+            ${esc(student.level)} —
+            ${esc(student.phone)} —
+            ${esc(student.status)}
+            <small>(${esc(student.id)})</small>
+          </li>
+        `).join("")}</ul>`
+        : "No student registrations yet.";
+
+    q("#ordersList").innerHTML =
+      data.orders.length
+        ? `<ul>${data.orders.map(order => `
+          <li>
+            ${esc(order.id)} —
+            ${esc(order.bookTitle)} —
+            ${Number(order.amount).toLocaleString()} XAF —
+            ${esc(order.status)}
+          </li>
+        `).join("")}</ul>`
+        : "No book orders yet.";
+
+  } catch (error) {
+    q("#actionMessage").textContent = error.message;
+  }
+}
+
+// Add information from administrator forms
+async function addFrom(formId, collection) {
+
+  q("#" + formId).addEventListener("submit", async event => {
+
+    event.preventDefault();
+
+    const form = event.currentTarget;
+
+    const payload = Object.fromEntries(
+      new FormData(form)
+    );
+
+    try {
+
+      await api("/api/admin/" + collection, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+
+      form.reset();
+
+      q("#actionMessage").textContent =
+        "Saved successfully.";
+
+      await refresh();
+
+    } catch (error) {
+
+      q("#actionMessage").textContent =
+        error.message;
+    }
+  });
+}
+
+addFrom("teacherForm", "teachers");
+addFrom("classForm", "classes");
+addFrom("bookForm", "books");
+addFrom("lessonForm", "lessons");
+
+// Administrator logout
+q("#logout").addEventListener("click", () => {
+
+  token = "";
+
+  q("#dashboard").classList.add("hidden");
+
+  q("#loginPanel").classList.remove("hidden");
+
+});
+[17/12 14:52] Galus Brother: PORT=3000
+
+SITE_URL=http://localhost:3000
+
+ADMIN_EMAIL=admin@princeenglishacademy.com
+
+ADMIN_PASSWORD=CHANGE_THIS_TO_A_LONG_UNIQUE_PASSWORD
+
+JWT_SECRET=CHANGE_THIS_TO_A_LONG_RANDOM_SECRET
+
+CINETPAY_API_KEY=
+CINETPAY_API_PASSWORD=
+CINETPAY_BASE_URL=https://api.cinetpay.co
+
+JITSI_DOMAIN=meet.jit.si
